@@ -1,0 +1,50 @@
+# =============================================
+# IAR Embedded Workbench 编译产物
+# =============================================
+# 编译输出
+iar/Debug_m7_0/Obj/
+iar/Debug_m7_0/List/
+iar/Debug_m7_1/Obj/
+iar/Debug_m7_1/List/
+iar/project_config/Debug_m7_0/Exe/
+iar/project_config/Debug_m7_1/Exe/
+
+# IAR BrowseInfo (代码索引数据)
+iar/Debug_m7_0/BrowseInfo/
+iar/Debug_m7_0/cyt4bb7_cm_7_0.pbw
+iar/Debug_m7_0/cyt4bb7_cm_7_0.pbd
+iar/Debug_m7_0/cyt4bb7_cm_7_0.pbd.browse
+iar/Debug_m7_0/cyt4bb7_cm_7_0_part*.pbi
+
+# Ninja 构建缓存
+iar/Debug_m7_0/.ninja_*
+iar/Debug_m7_0/build.ninja
+iar/Debug_m7_0/._build_cache
+
+# IAR 用户级工作区设置 (含个人窗口布局/断点等)
+iar/settings/
+
+# =============================================
+# 固件烧录文件 (二进制品, 不纳入版本管理)
+# =============================================
+*.hex
+*.out
+*.sim
+*.bin
+
+# =============================================
+# 通用忽略
+# =============================================
+*.o
+*.d
+*.dep
+
+# IAR 临时文件
+iar/删除临时文件IAR.bat
+
+# 操作系统
+Thumbs.db
+.DS_Store
+
+# IDE 用户配置
+.vscode/iar-vsc.json
