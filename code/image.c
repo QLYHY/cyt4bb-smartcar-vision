@@ -1,4 +1,5 @@
 #include "image.h"
+#include "zf_common_headfile.h"
 #include <math.h>
 #include <string.h>
 
@@ -995,3 +996,189 @@ void Image_GetCoverageResult(CoverageResult *out) {
         }
     }
 }
+
+/* ======================== 显示接口实现 ======================== */
+
+#if USE_IPS200PRO
+
+/* 控件 ID（Image_DisplayInit 分配，Image_DisplayResults 复用） */
+static uint16 disp_image_id;
+static uint16 label_arrived_id;
+static uint16 label_target_cx_id;
+static uint16 label_target_cy_id;
+static uint16 label_covered_id;
+
+/**
+ * @brief  创建显示所需的全部 IPS200Pro 控件（仅需调用一次）
+ *         在 ips200pro_init() 之后调用
+ */
+void Image_DisplayInit(void)
+{
+    disp_image_id = ips200pro_image_create(IMG_DISP_X, IMG_DISP_Y,
+                                           IMG_DISP_W, IMG_DISP_H);
+
+    label_arrived_id  = ips200pro_label_create(DEBUG_LABEL_X, ARRIVED_TEXT_Y,
+                                               DEBUG_LABEL_W, DEBUG_LABEL_H);
+    label_target_cx_id = ips200pro_label_create(DEBUG_LABEL_X, TARGET_CX_Y,
+                                                DEBUG_LABEL_W, DEBUG_LABEL_H);
+    label_target_cy_id = ips200pro_label_create(DEBUG_LABEL_X, TARGET_CY_Y,
+                                                DEBUG_LABEL_W, DEBUG_LABEL_H);
+    label_covered_id  = ips200pro_label_create(DEBUG_LABEL_X, COVERED_TEXT_Y,
+                                               DEBUG_LABEL_W, DEBUG_LABEL_H);
+}
+
+/**
+ * @brief  刷新本帧识别结果到 IPS200Pro 屏幕
+ *         调用顺序：Image_Process() → Image_DisplayResults()
+ * @param  raw_image  摄像头原始灰度图（用于 show_flag==1 时直接显示原图）
+ */
+void Image_DisplayResults(const uint8_t *raw_image)
+{
+    const uint8_t *image_data = (show_flag == 0) ? img_buf[0] : raw_image;
+    int count = Image_GetComponentCount();
+    int rect_id = 1;          // 矩形 ID 1~5
+    int line_id = 1;          // 线段 ID 1~10
+
+    /* ---- 1. 绘制边界框 + V形方向箭头（使用原始图像坐标，widget 内部缩放）---- */
+    for (int i = 0; i < count && rect_id <= 5; i++) {
+        ComponentInfo c = Image_GetComponent(i);
+
+        int dw = c.x2 - c.x1;
+        int dh = c.y2 - c.y1;
+        if (dw < 1) dw = 1;
+        if (dh < 1) dh = 1;
+
+        uint16_t color;
+        switch (c.type) {
+            case SHAPE_CIRCLE:    color = RGB565_BLUE;   break;
+            case SHAPE_V_SHAPE:   color = RGB565_RED;    break;
+            case SHAPE_IRREGULAR: color = RGB565_YELLOW; break;
+            default:              color = RGB565_WHITE;  break;
+        }
+
+        ips200pro_image_draw_rectangle(disp_image_id, rect_id++,
+                                       c.x1, c.y1, (uint16_t)dw, (uint16_t)dh,
+                                       color);
+
+        /* V形开口方向箭头 */
+        if (c.type == SHAPE_V_SHAPE && c.angle >= 0 && line_id <= 10) {
+            float rad = c.angle * 3.14159265f / 180.0f;
+            int end_x = c.cx + (int16_t)(20.0f * cosf(rad));
+            int end_y = c.cy - (int16_t)(20.0f * sinf(rad));
+
+            if (end_x < 0) end_x = 0; else if (end_x > IMG_W - 1) end_x = IMG_W - 1;
+            if (end_y < 0) end_y = 0; else if (end_y > IMG_H - 1) end_y = IMG_H - 1;
+
+            ips200pro_image_line_uint16_struct line[2];
+            line[0].x = (uint16_t)c.cx;
+            line[0].y = (uint16_t)c.cy;
+            line[1].x = (uint16_t)end_x;
+            line[1].y = (uint16_t)end_y;
+
+            ips200pro_image_draw_line(disp_image_id, line_id++,
+                                      line, 2,
+                                      IMAGE_LINE_TYPE_UINT16, RGB565_RED);
+        }
+    }
+
+    /* ---- 2. 发送图像数据 + 叠加层到屏幕（控件内部缩放） ---- */
+    ips200pro_image_display(disp_image_id, image_data,
+                            IMG_W, IMG_H, IMAGE_GRAYSCALE, 0);
+
+    /* ---- 3. 更新遮盖状态机标签 ---- */
+    CoverageResult cr;
+    Image_GetCoverageResult(&cr);
+
+    ips200pro_label_show_string(label_arrived_id,
+                                cr.arrived ? "ARRIVED" : "");
+
+    if (cr.target_valid) {
+        ips200pro_label_printf(label_target_cx_id, "%d", cr.target_cx);
+        ips200pro_label_printf(label_target_cy_id, "%d", cr.target_cy);
+        ips200pro_label_show_string(label_covered_id,
+                                    cr.covered ? "COVERED" : "");
+    } else {
+        ips200pro_label_show_string(label_target_cx_id, "");
+        ips200pro_label_show_string(label_target_cy_id, "");
+        ips200pro_label_show_string(label_covered_id, "");
+    }
+}
+
+#else /* USE_IPS200PRO == 0: 使用 IPS200 并口屏直接绘制 */
+
+void Image_DisplayResults(const uint8_t *raw_image)
+{
+    /* ---- 1. 绘制灰度图像 ---- */
+    if (show_flag == 0)
+        ips200_show_gray_image(IMG_DISP_X, IMG_DISP_Y,
+                               img_buf[0], IMG_W, IMG_H,
+                               IMG_DISP_W, IMG_DISP_H, 0);
+    else if (show_flag == 1)
+        ips200_show_gray_image(IMG_DISP_X, IMG_DISP_Y,
+                               raw_image, IMG_W, IMG_H,
+                               IMG_DISP_W, IMG_DISP_H, 0);
+
+    /* ---- 2. 绘制遮盖状态机文字 ---- */
+    CoverageResult cr;
+    Image_GetCoverageResult(&cr);
+
+    if (cr.arrived)
+        ips200_show_string(16, ARRIVED_TEXT_Y, "ARRIVED");
+
+    if (cr.target_valid) {
+        ips200_show_int(16, TARGET_CX_Y, cr.target_cx, 4);
+        ips200_show_int(16, TARGET_CY_Y, cr.target_cy, 4);
+        if (cr.covered)
+            ips200_show_string(16, COVERED_TEXT_Y, "COVERED");
+    }
+
+    /* ---- 3. 绘制连通域边界框 + V形方向箭头 ---- */
+    int count = Image_GetComponentCount();
+    const int scale_x = 240 * 256 / IMG_W;
+    const int scale_y = 180 * 256 / IMG_H;
+
+    for (int i = 0; i < count; i++) {
+        ComponentInfo c = Image_GetComponent(i);
+
+        uint16_t dx1 = (uint16_t)((c.x1 * scale_x) >> 8);
+        uint16_t dy1 = (uint16_t)((c.y1 * scale_y) >> 8);
+        uint16_t dx2 = (uint16_t)((c.x2 * scale_x) >> 8);
+        uint16_t dy2 = (uint16_t)((c.y2 * scale_y) >> 8);
+
+        if (dx1 > 239) dx1 = 239;
+        if (dy1 > 179) dy1 = 179;
+        if (dx2 > 239) dx2 = 239;
+        if (dy2 > 179) dy2 = 179;
+
+        uint16_t color;
+        switch (c.type) {
+            case SHAPE_CIRCLE:    color = RGB565_BLUE;   break;
+            case SHAPE_V_SHAPE:   color = RGB565_RED;    break;
+            case SHAPE_IRREGULAR: color = RGB565_YELLOW; break;
+            default:              color = RGB565_WHITE;  break;
+        }
+
+        ips200_draw_line(dx1, dy1, dx1, dy2, color);
+        ips200_draw_line(dx1, dy1, dx2, dy1, color);
+        ips200_draw_line(dx2, dy2, dx1, dy2, color);
+        ips200_draw_line(dx2, dy2, dx2, dy1, color);
+
+        if (c.type == SHAPE_V_SHAPE && c.angle >= 0) {
+            uint16_t disp_cx = (uint16_t)((c.cx * scale_x) >> 8);
+            uint16_t disp_cy = (uint16_t)((c.cy * scale_y) >> 8);
+
+            float rad = c.angle * 3.14159265f / 180.0f;
+            int end_x = disp_cx + (int16_t)(20.0f * cosf(rad));
+            int end_y = disp_cy - (int16_t)(20.0f * sinf(rad));
+
+            if (end_x < 0) end_x = 0;
+            if (end_x > 239) end_x = 239;
+            if (end_y < 0) end_y = 0;
+            if (end_y > 179) end_y = 179;
+
+            ips200_draw_line(disp_cx, disp_cy, (uint16_t)end_x, (uint16_t)end_y, RGB565_RED);
+        }
+    }
+}
+
+#endif /* USE_IPS200PRO */

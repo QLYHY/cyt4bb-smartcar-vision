@@ -105,4 +105,36 @@ ComponentInfo Image_GetComponent(int index);
 void Image_GetNavInfo(NavInfo *info);
 void Image_GetCoverageResult(CoverageResult *out);
 
+/* ======================== 显示接口 ======================== */
+
+// 显示驱动选择：1=IPS200Pro（SPI，控件式），0=IPS200（并口，直接绘制）
+#define USE_IPS200PRO  1
+
+#if USE_IPS200PRO
+// 创建显示所需的全部控件（image + label），需在 ips200pro_init() 之后调用一次
+void Image_DisplayInit(void);
+#endif
+
+// 刷新本帧识别结果（图像 + 识别框 + 遮盖状态文字）
+// 需在 Image_Process() 之后、同一帧内调用
+void Image_DisplayResults(const uint8_t *raw_image);
+
+/* ======================== 显示坐标配置 ======================== */
+#define IMG_DISP_X        0
+#define IMG_DISP_Y        0
+#define IMG_DISP_W        240
+#define IMG_DISP_H        180
+
+#define ARRIVED_TEXT_Y    80
+#define TARGET_CX_Y       110
+#define TARGET_CY_Y       130
+#define COVERED_TEXT_Y    150
+
+/* debug 标签坐标（由 main 使用） */
+#define KEY_STATE_Y       230
+#define SHOW_FLAG_Y       210
+#define DEBUG_LABEL_X     16
+#define DEBUG_LABEL_W     60
+#define DEBUG_LABEL_H     20
+
 #endif // IMAGE_H

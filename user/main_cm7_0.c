@@ -74,101 +74,62 @@
 
 // **************************** 代码区域 ****************************
 
-#define ARRIVED_TEXT_Y   80
-#define TARGET_CX_Y     110
-#define TARGET_CY_Y     130
-#define COVERED_TEXT_Y  150
+extern volatile uint32_t g_sys_tick;                  // cm7_0_isr.c 中定义（10ms递增）
 
-static void DrawOverlays(void) {
-    int count = Image_GetComponentCount();
-
-    const int scale_x = 240 * 256 / IMG_W;
-    const int scale_y = 180 * 256 / IMG_H;
-
-    for (int i = 0; i < count; i++) {
-        ComponentInfo c = Image_GetComponent(i);
-
-        uint16_t dx1 = (uint16_t)((c.x1 * scale_x) >> 8);
-        uint16_t dy1 = (uint16_t)((c.y1 * scale_y) >> 8);
-        uint16_t dx2 = (uint16_t)((c.x2 * scale_x) >> 8);
-        uint16_t dy2 = (uint16_t)((c.y2 * scale_y) >> 8);
-
-        if (dx1 > 239) dx1 = 239;
-        if (dy1 > 179) dy1 = 179;
-        if (dx2 > 239) dx2 = 239;
-        if (dy2 > 179) dy2 = 179;
-
-        uint16_t color;
-        switch (c.type) {
-            case SHAPE_CIRCLE:    color = RGB565_BLUE;   break;
-            case SHAPE_V_SHAPE:   color = RGB565_RED;    break;
-            case SHAPE_IRREGULAR: color = RGB565_YELLOW; break;
-            default:              color = RGB565_WHITE;  break;
-        }
-
-        ips200_draw_line(dx1, dy1, dx1, dy2, color);
-        ips200_draw_line(dx1, dy1, dx2, dy1, color);
-        ips200_draw_line(dx2, dy2, dx1, dy2, color);
-        ips200_draw_line(dx2, dy2, dx2, dy1, color);
-
-        if (c.type == SHAPE_V_SHAPE && c.angle >= 0) {
-            uint16_t disp_cx = (uint16_t)((c.cx * scale_x) >> 8);
-            uint16_t disp_cy = (uint16_t)((c.cy * scale_y) >> 8);
-
-            float rad = c.angle * 3.14159265f / 180.0f;
-            int end_x = disp_cx + (int16_t)(20.0f * cosf(rad));
-            int end_y = disp_cy - (int16_t)(20.0f * sinf(rad));
-
-            if (end_x < 0) end_x = 0;
-            if (end_x > 239) end_x = 239;
-            if (end_y < 0) end_y = 0;
-            if (end_y > 179) end_y = 179;
-
-            ips200_draw_line(disp_cx, disp_cy, (uint16_t)end_x, (uint16_t)end_y, RGB565_RED);
-        }
-    }
-}
+#if USE_IPS200PRO
+static uint16 label_key_id;
+static uint16 label_show_flag_id;
+static uint16 label_fps_id;
+#endif
 
 int main(void)
 {
-    clock_init(SYSTEM_CLOCK_250M);    // 系统时钟250MHz
-    debug_init();                     // 调试串口
-    pit_ms_init(PIT_CH0, 10);         // 定时器10ms
-    ips200_init(IPS200_TYPE_PARALLEL8); // LCD显示
-    mt9v03x_init();                   // 摄像头初始化
-    key_init(10);                     // 按键扫描
-    CarLink_Init();                   // 串口通信初始化
+    clock_init(SYSTEM_CLOCK_250M);                    // 系统时钟250MHz
+    debug_init();                                     // 调试串口
+    pit_ms_init(PIT_CH0, 10);                         // 定时器10ms
+
+#if USE_IPS200PRO
+    ips200pro_init("CYT4BB 信标视觉",
+                   IPS200PRO_TITLE_BOTTOM, 0);        // IPS200Pro LCD 初始化
+    Image_DisplayInit();                              // 创建图像+标签控件
+#else
+    ips200_init(IPS200_TYPE_SPI);               // IPS200 SPI初始化
+#endif
+    mt9v03x_init();                                   // 摄像头初始化
+    key_init(10);                                     // 按键扫描
+    CarLink_Init();                                   // 串口通信初始化
+
+#if USE_IPS200PRO
+    /* 创建 debug 标签 */
+    label_key_id      = ips200pro_label_create(DEBUG_LABEL_X, KEY_STATE_Y,
+                                               DEBUG_LABEL_W, DEBUG_LABEL_H);
+    label_show_flag_id = ips200pro_label_create(DEBUG_LABEL_X, SHOW_FLAG_Y,
+                                                DEBUG_LABEL_W, DEBUG_LABEL_H);
+    label_fps_id       = ips200pro_label_create(DEBUG_LABEL_X, 250,
+                                                DEBUG_LABEL_W + 10, DEBUG_LABEL_H);
+#endif
+
+    /* FPS 计算变量 */
+    uint32_t last_tick  = 0;
+    uint32_t last_frames = 0;
+    uint32_t frame_count = 0;
 
     while (true) {
-        ips200_show_int(16, 230, key_get_state(KEY_4), 4);
-        ips200_show_uint(16, 210, show_flag, 4);
+#if USE_IPS200PRO
+        ips200pro_label_printf(label_key_id,      "%d", key_get_state(KEY_4));
+        ips200pro_label_printf(label_show_flag_id, "%d", show_flag);
+#else
+        ips200_show_int (16, KEY_STATE_Y,  key_get_state(KEY_4),  4);
+        ips200_show_uint(16, SHOW_FLAG_Y,  show_flag,             4);
+#endif
 
-        if (mt9v03x_finish_flag) {    // 摄像头帧就绪
-            Image_Process(mt9v03x_image[0]);  // 图像处理（二值化→连通域→形状分类）
+        if (mt9v03x_finish_flag) {                    // 摄像头帧就绪
+            frame_count++;
 
-            // 显示：0=处理后图像，1=原始图像
-            if (show_flag == 0)
-                ips200_show_gray_image(0, 0, img_buf[0], IMG_W, IMG_H, 240, 180, 0);
-            else if (show_flag == 1)
-                ips200_show_gray_image(0, 0, mt9v03x_image[0], IMG_W, IMG_H, 240, 180, 0);
+            Image_Process(mt9v03x_image[0]);               // 图像处理
+            Image_DisplayResults(mt9v03x_image[0]);        // 显示结果
 
-            // 遮盖状态机：处理圆形被V形融合/遮挡
-            CoverageResult cr;
-            Image_GetCoverageResult(&cr);
-
-            if (cr.arrived)           // V形到达信标上方
-                ips200_show_string(16, ARRIVED_TEXT_Y, "ARRIVED");
-
-            if (cr.target_valid) {    // 有目标坐标
-                ips200_show_int(16, TARGET_CX_Y, cr.target_cx, 4);
-                ips200_show_int(16, TARGET_CY_Y, cr.target_cy, 4);
-                if (cr.covered)       // 圆形被遮盖/融合，使用记忆坐标
-                    ips200_show_string(16, COVERED_TEXT_Y, "COVERED");
-            }
-
-            DrawOverlays();           // 绘制识别结果叠加层
-
-            // 发送导航参数给车控端
+            /* 发送导航参数给车控端 */
             {
                 NavInfo nav;
                 Image_GetNavInfo(&nav);
@@ -177,7 +138,25 @@ int main(void)
                                     nav.valid);
             }
 
-            mt9v03x_finish_flag = 0;  // 清除帧标志
+            /* FPS 统计（每 500ms 更新） */
+            {
+                uint32_t now = g_sys_tick;
+                if (now - last_tick >= 50) {
+                    uint32_t elapsed = now - last_tick;
+                    if (elapsed > 0) {
+                        uint32_t fps = (frame_count - last_frames) * 1000 / (elapsed * 10);
+#if USE_IPS200PRO
+                        ips200pro_label_printf(label_fps_id, "FPS:%d", fps);
+#else
+                        ips200_show_int(16, 250, (int)fps, 3);
+#endif
+                    }
+                    last_tick   = now;
+                    last_frames = frame_count;
+                }
+            }
+
+            mt9v03x_finish_flag = 0;                  // 清除帧标志
         }
     }
 }

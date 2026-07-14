@@ -21,8 +21,15 @@ iar/Debug_m7_0/.ninja_*
 iar/Debug_m7_0/build.ninja
 iar/Debug_m7_0/._build_cache
 
+# IAR 项目级自动生成设置 (crun/dbgdt/dnx 等)
+iar/project_config/settings/
+
 # IAR 用户级工作区设置 (含个人窗口布局/断点等)
 iar/settings/
+
+# Debug 构建目录
+iar/Debug_m7_0/
+iar/Debug_m7_1/
 
 # =============================================
 # 固件烧录文件 (二进制品, 不纳入版本管理)

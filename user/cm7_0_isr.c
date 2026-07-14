@@ -38,12 +38,15 @@
 
 #include "zf_common_headfile.h"
 
+volatile uint32_t g_sys_tick;           // 系统tick计数器（每10ms递增）
+
 
 // **************************** PIT中断函数 ****************************
 void pit0_ch0_isr()                     // 定时器通道 0 周期中断服务函数      
 {
     pit_isr_flag_clear(PIT_CH0);
-  
+    g_sys_tick++;                       // 系统tick 10ms递增
+
     CarLink_Tick10ms();
     key_scanner();
     if(key_get_state(KEY_4))

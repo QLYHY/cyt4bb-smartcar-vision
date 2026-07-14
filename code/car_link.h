@@ -10,10 +10,10 @@
 // =============================================================
 
 // --- 串口资源配置 (引脚硬绑定到 UART_2, 不能写成 UART_3) ---
-#define CARLINK_UART_INDEX     (UART_2)
+#define CARLINK_UART_INDEX     (UART_4)
 #define CARLINK_UART_BAUDRATE  (115200)
-#define CARLINK_UART_TX_PIN    (UART2_TX_P10_1)   // 单片机 TX → 车 RX
-#define CARLINK_UART_RX_PIN    (UART2_RX_P10_0)   // 单片机 RX → 车 TX (发送端不收, 仅占位)
+#define CARLINK_UART_TX_PIN    (UART4_TX_P14_1)   // 单片机 TX → 车 RX
+#define CARLINK_UART_RX_PIN    (UART4_RX_P14_0)   // 单片机 RX → 车 TX (发送端不收, 仅占位)
 
 // --- 协议帧定义: [HEAD][CMD][LEN][PAYLOAD...][CHECKSUM][TAIL] ---
 //   CHECKSUM = CMD ^ LEN ^ PAYLOAD 各字节异或 (与接收端约定一致)
